@@ -1,0 +1,13 @@
+[Unit]
+Description=FreeSWITCH Call Generator Daemon
+After=network.target postgresql.service freeswitch.service
+
+[Service]
+Type=simple
+User=root
+ExecStart=/opt/freeswitch-call-generator/callgen-daemon
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

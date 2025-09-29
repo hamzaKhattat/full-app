@@ -1,0 +1,8 @@
+Initializing database...
+SQLite database path: /opt/router-backend/router.db
+Backend server running on port 5000
+CORS origin: http://localhost:3000
+Connected to SQLite database
+SQLite schema created successfully
+Admin user already exists
+Routes configured

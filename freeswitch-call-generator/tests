@@ -1,0 +1,397 @@
+#!/bin/bash
+# Testing commands for FreeSWITCH Call Generator
+# Server A (10.0.0.2) to Server B (10.0.0.3)
+
+echo "======================================"
+echo "CALL GENERATOR TEST COMMANDS"
+echo "Server A: 10.0.0.2 (FreeSWITCH)"
+echo "Server B: 10.0.0.3 (Asterisk)"
+echo "======================================"
+
+# ==========================================
+# STEP 1: Configure Provider for Server B
+# ==========================================
+echo ""
+echo "1. ADD ASTERISK SERVER B AS PROVIDER:"
+echo "--------------------------------------"
+cat << 'EOF'
+
+# Add Asterisk server as provider
+callgen provider add \
+  --provider-a "Asterisk-B" \
+  --host "10.0.0.3" \
+  --port 5060 \
+  --auth-type "ip" \
+  --codecs "PCMU,PCMA"
+
+# List providers to verify
+callgen provider list
+
+EOF
+
+# ==========================================
+# STEP 2: Load Test Numbers
+# ==========================================
+echo "2. LOAD TEST NUMBERS:"
+echo "---------------------"
+cat << 'EOF'
+
+# Create a test CSV file
+cat > /tmp/test_numbers.csv << 'CSV'
+ANI,DNIS
+19543004835,1001
+19543004836,1002
+19543004837,1003
+19543004838,1004
+19543004839,1005
+12125551001,2001
+12125551002,2002
+12125551003,3001
+12125551004,3002
+12125551005,4001
+CSV
+
+# Load the numbers
+callgen load-csv \
+  --csv-file /tmp/test_numbers.csv \
+  --country "US" \
+  --carrier "TestCarrier" \
+  --provider-b "Asterisk-B"
+
+# Or add individual numbers
+callgen add-number \
+  --ani "19543004840" \
+  --dnis "1001" \
+  --country "US" \
+  --carrier "TestCarrier"
+
+EOF
+
+# ==========================================
+# STEP 3: Basic Test - Single Call
+# ==========================================
+echo "3. BASIC SINGLE CALL TEST:"
+echo "--------------------------"
+cat << 'EOF'
+
+# Start with minimal parameters for testing
+callgen start \
+  --profile "test-basic" \
+  --acd-min 10 \
+  --acd-max 30 \
+  --asr 100 \
+  --min-calls 1 \
+  --max-calls 1 \
+  --provider-b "Asterisk-B"
+
+# Check status
+callgen status
+
+# Stop after test
+callgen stop
+
+EOF
+
+# ==========================================
+# STEP 4: ASR Testing
+# ==========================================
+echo "4. ASR (ANSWER SEIZURE RATIO) TEST:"
+echo "------------------------------------"
+cat << 'EOF'
+
+# 50% ASR - half calls answered, half rejected
+callgen start \
+  --profile "test-asr-50" \
+  --acd-min 20 \
+  --acd-max 40 \
+  --asr 50 \
+  --min-calls 10 \
+  --max-calls 10 \
+  --provider-b "Asterisk-B"
+
+# Let it run for 2 minutes
+sleep 120
+
+# Check statistics
+callgen status
+
+# Generate report
+callgen report
+
+EOF
+
+# ==========================================
+# STEP 5: Load Testing
+# ==========================================
+echo "5. LOAD TESTING WITH RAMP:"
+echo "---------------------------"
+cat << 'EOF'
+
+# Gradual ramp-up test
+callgen start \
+  --profile "load-test" \
+  --acd-min 60 \
+  --acd-max 180 \
+  --asr 70 \
+  --min-calls 0 \
+  --max-calls 100 \
+  --increase-rate 10 \
+  --decrease-rate 5 \
+  --provider-b "Asterisk-B"
+
+# Monitor in real-time
+callgen-monitor
+
+EOF
+
+# ==========================================
+# STEP 6: Scheduled Testing
+# ==========================================
+echo "6. SCHEDULED TESTING:"
+echo "---------------------"
+cat << 'EOF'
+
+# Add schedule for business hours
+callgen schedule \
+  --profile "business-hours" \
+  --schedule-day "weekday" \
+  --schedule-start "09:00" \
+  --schedule-end "17:00"
+
+# Add schedule for peak hours
+callgen schedule \
+  --profile "peak-hours" \
+  --schedule-day "weekday" \
+  --schedule-start "10:00" \
+  --schedule-end "12:00"
+
+# Start with schedule
+callgen start \
+  --profile "scheduled-test" \
+  --acd-min 120 \
+  --acd-max 300 \
+  --asr 65 \
+  --min-calls 20 \
+  --max-calls 50 \
+  --provider-b "Asterisk-B"
+
+EOF
+
+# ==========================================
+# STEP 7: Autopilot Mode
+# ==========================================
+echo "7. AUTOPILOT MODE (ORGANIC TRAFFIC):"
+echo "-------------------------------------"
+cat << 'EOF'
+
+# Enable autopilot for organic patterns
+callgen start \
+  --profile "autopilot" \
+  --acd-min 90 \
+  --acd-max 480 \
+  --asr 55 \
+  --min-calls 5 \
+  --max-calls 200 \
+  --increase-rate 15 \
+  --decrease-rate 10 \
+  --autopilot on \
+  --provider-b "Asterisk-B"
+
+EOF
+
+# ==========================================
+# STEP 8: Monitoring Commands
+# ==========================================
+echo "8. MONITORING COMMANDS:"
+echo "-----------------------"
+cat << 'EOF'
+
+# Real-time monitoring dashboard
+callgen-monitor
+
+# Monitor with packet capture
+callgen-monitor --capture
+
+# View live logs
+callgen-logs
+
+# Quick statistics
+callgen-stats
+
+# Watch specific log file
+tail -f /var/log/callgen/calls.log
+
+# View SIP messages
+tail -f /var/log/callgen/sip.log
+
+# Check FreeSWITCH channels
+fs_cli -x "show channels"
+
+# Check active calls
+fs_cli -x "show calls"
+
+EOF
+
+# ==========================================
+# STEP 9: Reports and Analysis
+# ==========================================
+echo "9. REPORTS AND ANALYSIS:"
+echo "------------------------"
+cat << 'EOF'
+
+# Generate CDR report for today
+callgen report \
+  --start-date "$(date +%Y-%m-%d)" \
+  --end-date "$(date +%Y-%m-%d)"
+
+# Generate report for date range
+callgen report \
+  --start-date "2024-01-01" \
+  --end-date "2024-01-31"
+
+# View report
+cat /opt/freeswitch-call-generator/data/reports/cdr_*.csv
+
+# Database queries for analysis
+psql -U callgen -d call_generator_db << SQL
+-- Hourly distribution
+SELECT 
+    DATE_TRUNC('hour', initiated_at) as hour,
+    COUNT(*) as total_calls,
+    COUNT(*) FILTER (WHERE status = 'completed') as answered,
+    COUNT(*) FILTER (WHERE status = 'rejected') as rejected,
+    ROUND(AVG(duration_seconds), 2) as avg_duration
+FROM generated_calls
+WHERE initiated_at >= CURRENT_DATE
+GROUP BY 1
+ORDER BY 1;
+
+-- Provider performance
+SELECT 
+    p.name as provider,
+    COUNT(g.*) as total_calls,
+    ROUND(100.0 * COUNT(*) FILTER (WHERE g.status = 'completed') / COUNT(*), 2) as asr,
+    ROUND(AVG(g.duration_seconds), 2) as avg_duration
+FROM generated_calls g
+JOIN providers p ON g.provider_b_id = p.id
+WHERE g.initiated_at >= CURRENT_DATE - INTERVAL '7 days'
+GROUP BY p.name;
+
+-- Top destinations
+SELECT 
+    dnis,
+    COUNT(*) as call_count,
+    ROUND(100.0 * COUNT(*) FILTER (WHERE status = 'completed') / COUNT(*), 2) as asr
+FROM generated_calls
+WHERE initiated_at >= CURRENT_DATE
+GROUP BY dnis
+ORDER BY call_count DESC
+LIMIT 10;
+SQL
+
+EOF
+
+# ==========================================
+# STEP 10: Troubleshooting
+# ==========================================
+echo "10. TROUBLESHOOTING COMMANDS:"
+echo "------------------------------"
+cat << 'EOF'
+
+# Check service status
+systemctl status callgen
+
+# View service logs
+journalctl -u callgen -f
+
+# Check FreeSWITCH status
+fs_cli -x "status"
+fs_cli -x "sofia status"
+
+# Test connectivity to Asterisk
+ping -c 4 10.0.0.3
+nmap -p 5060 10.0.0.3
+
+# Capture SIP traffic
+tcpdump -i any -w /tmp/sip_test.pcap port 5060 -c 1000
+tshark -r /tmp/sip_test.pcap -Y sip
+
+# Check database connection
+psql -U callgen -d call_generator_db -c "SELECT COUNT(*) FROM generated_calls;"
+
+# Clear old data
+psql -U callgen -d call_generator_db -c "DELETE FROM generated_calls WHERE initiated_at < CURRENT_DATE - INTERVAL '30 days';"
+
+# Check disk space
+df -h /var/log/callgen
+
+# View error logs
+tail -f /var/log/callgen/error.log
+
+# FreeSWITCH console
+fs_cli
+
+EOF
+
+# ==========================================
+# Create a quick test script
+# ==========================================
+cat > /usr/local/bin/callgen-test << 'SCRIPT'
+#!/bin/bash
+# Quick test script for call generator
+
+echo "Starting quick call generator test..."
+
+# Add provider if not exists
+if ! callgen provider list | grep -q "Asterisk-B"; then
+    echo "Adding Asterisk provider..."
+    callgen provider add \
+        --provider-a "Asterisk-B" \
+        --host "10.0.0.3" \
+        --port 5060 \
+        --auth-type "ip" \
+        --codecs "PCMU,PCMA"
+fi
+
+# Add test numbers
+echo "Adding test numbers..."
+for i in {1..5}; do
+    callgen add-number \
+        --ani "1954300483$i" \
+        --dnis "100$i" \
+        --country "US" \
+        --carrier "Test"
+done
+
+# Run 1-minute test
+echo "Starting 1-minute test..."
+callgen start \
+    --profile "quick-test" \
+    --acd-min 10 \
+    --acd-max 30 \
+    --asr 70 \
+    --min-calls 5 \
+    --max-calls 10 \
+    --provider-b "Asterisk-B"
+
+echo "Test running for 60 seconds..."
+sleep 60
+
+# Show results
+echo ""
+echo "Test Results:"
+callgen status
+
+# Stop test
+callgen stop
+
+echo "Quick test complete!"
+SCRIPT
+
+chmod +x /usr/local/bin/callgen-test
+
+echo ""
+echo "======================================"
+echo "Test script created: callgen-test"
+echo "Run it with: callgen-test"
+echo "======================================"

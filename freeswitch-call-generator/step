@@ -1,0 +1,281 @@
+#!/bin/bash
+# setup_fixed_headers.sh - Install fixed headers and compile the project
+
+PROJECT_ROOT="/opt/freeswitch-call-generator"
+INCLUDE_DIR="${PROJECT_ROOT}/include"
+
+echo "Setting up fixed headers for FreeSWITCH Call Generator..."
+
+# Create directories
+mkdir -p "${INCLUDE_DIR}/common"
+mkdir -p "${INCLUDE_DIR}/generator"
+mkdir -p "${INCLUDE_DIR}/validator"
+
+# Create common/call_state.h
+cat > "${INCLUDE_DIR}/common/call_state.h" << 'EOF'
+// include/common/call_state.h
+#ifndef CALL_STATE_H
+#define CALL_STATE_H
+
+// Common call state enumeration used by both validator and progress modules
+typedef enum {
+    CALL_STATE_UNKNOWN = -1,
+    CALL_STATE_INITIATED = 0,
+    CALL_STATE_RINGING,
+    CALL_STATE_ANSWERED,
+    CALL_STATE_REJECTED,
+    CALL_STATE_COMPLETED,
+    CALL_STATE_FAILED,
+    CALL_STATE_TIMEOUT
+} call_state_t;
+
+#endif // CALL_STATE_H
+EOF
+
+# Update generator/call_progress.h
+cat > "${INCLUDE_DIR}/generator/call_progress.h" << 'EOF'
+// include/generator/call_progress.h
+#ifndef CALL_PROGRESS_H
+#define CALL_PROGRESS_H
+
+#include <stdbool.h>
+#include <time.h>
+#include "db/database.h"
+#include "common/call_state.h"  // Use common definition
+
+// Call progress data structure
+typedef struct {
+    char call_uuid[128];
+    char ani[64];
+    char dnis[64];
+    bool answer;
+    int duration;
+    database_t *db;
+} call_progress_data_t;
+
+// Call statistics structure
+typedef struct {
+    int active_calls;
+    int total_initiated;
+    int total_answered;
+    int total_rejected;
+    double asr_actual;
+} call_statistics_t;
+
+// Functions
+void* simulate_call_progress(void *arg);
+void get_call_statistics(call_statistics_t *stats);
+void* monitor_calls_thread(void *arg);
+
+// Helper function for organic call behavior
+bool should_answer_call(double asr_percentage, time_t current_time);
+
+#endif // CALL_PROGRESS_H
+EOF
+
+# Update validator/call_validator.h
+cat > "${INCLUDE_DIR}/validator/call_validator.h" << 'EOF'
+// include/validator/call_validator.h
+#ifndef CALL_VALIDATOR_H
+#define CALL_VALIDATOR_H
+
+#include <stdbool.h>
+#include "db/database.h"
+#include "common/call_state.h"  // Use common definition
+
+// Validator functions
+int validator_init(database_t *db);
+void validator_add_call(const char *call_uuid, call_state_t initial_state);
+void validator_update_state(const char *call_uuid, call_state_t new_state);
+void validator_cleanup(void);
+void validator_shutdown(void);
+
+// Query functions
+call_state_t query_remote_state(const char *call_uuid, const char *remote_server);
+
+#endif // CALL_VALIDATOR_H
+EOF
+
+# Update generator/call_generator.h
+cat > "${INCLUDE_DIR}/generator/call_generator.h" << 'EOF'
+// include/generator/call_generator.h
+#ifndef CALL_GENERATOR_H
+#define CALL_GENERATOR_H
+
+#include <stdbool.h>
+#include <time.h>
+#include "db/database.h"
+
+// Forward declaration
+typedef struct call_generator call_generator_t;
+
+// Call parameters structure
+typedef struct {
+    int profile_id;
+    char profile_name[128];
+    
+    // Duration parameters
+    int acd_min;
+    int acd_max;
+    
+    // ASR parameters
+    double asr_percentage;
+    
+    // Call volume parameters
+    int min_simultaneous_calls;
+    int max_simultaneous_calls;
+    int increase_rate;
+    int decrease_rate;
+    
+    // Provider IDs
+    int provider_a_id;
+    int provider_b_id;
+    
+    // Scheduling
+    bool autopilot_enabled;
+    
+    // Audio settings
+    char audio_file[256];
+    bool audio_loop;
+} call_parameters_t;
+
+// Main generator functions
+call_generator_t* call_generator_create(database_t *db);
+void call_generator_destroy(call_generator_t *gen);
+int call_generator_start(call_generator_t *gen, call_parameters_t *params);
+void call_generator_stop(call_generator_t *gen);
+void call_generator_get_stats(call_generator_t *gen, int *active, int *total_hour, double *asr_actual);
+
+// Routed call generation
+int generate_routed_call(database_t *db, int profile_id, double asr, int acd_min, int acd_max);
+
+// Thread functions
+void* generator_thread_func(void *arg);
+void* monitor_thread_func(void *arg);
+
+#endif // CALL_GENERATOR_H
+EOF
+
+echo "✓ Headers installed"
+
+# Fix source file includes
+echo "Fixing source file includes..."
+
+# Fix database_secure.c - add missing includes
+if [ -f "${PROJECT_ROOT}/src/db/database_secure.c" ]; then
+    # Check if time.h is already included
+    if ! grep -q "#include <time.h>" "${PROJECT_ROOT}/src/db/database_secure.c"; then
+        sed -i '/#include <string.h>/a #include <time.h>\n#include <unistd.h>' "${PROJECT_ROOT}/src/db/database_secure.c"
+    fi
+fi
+
+# Fix call_progress.c includes
+if [ -f "${PROJECT_ROOT}/src/generator/call_progress.c" ]; then
+    sed -i 's|#include "generator/call_progress.h"|#include "generator/call_progress.h"\n#include "common/call_state.h"|' "${PROJECT_ROOT}/src/generator/call_progress.c" 2>/dev/null || true
+fi
+
+# Fix call_validator.c includes  
+if [ -f "${PROJECT_ROOT}/src/validator/call_validator.c" ]; then
+    sed -i 's|#include "validator/call_validator.h"|#include "validator/call_validator.h"\n#include "common/call_state.h"|' "${PROJECT_ROOT}/src/validator/call_validator.c" 2>/dev/null || true
+fi
+
+echo "✓ Source files updated"
+
+# Update the Makefile
+cat > "${PROJECT_ROOT}/Makefile" << 'EOF'
+CC = gcc
+CFLAGS = -Wall -O2 -I/opt/freeswitch-call-generator/include -I/usr/include/postgresql -D_GNU_SOURCE
+LDFLAGS = -lpq -lpthread -lm
+PROJECT_ROOT = /opt/freeswitch-call-generator
+
+# Source files
+CLI_SRCS = src/cli/cli.c
+DB_SRCS = src/db/database_secure.c
+LOGGER_SRCS = src/utils/logger_enhanced.c
+CONFIG_SRCS = src/utils/config.c
+GENERATOR_SRCS = src/generator/call_generator_enhanced.c
+PROGRESS_SRCS = src/generator/call_progress.c
+PATTERN_SRCS = src/patterns/organic_traffic.c
+VALIDATOR_SRCS = src/validator/call_validator.c
+AUTOPILOT_SRCS = src/autopilot/autopilot.c
+DAEMON_SRCS = src/generator/callgen_daemon.c
+
+# Object files
+CLI_OBJS = $(CLI_SRCS:.c=.o)
+DB_OBJS = $(DB_SRCS:.c=.o)
+LOGGER_OBJS = $(LOGGER_SRCS:.c=.o)
+CONFIG_OBJS = $(CONFIG_SRCS:.c=.o)
+GENERATOR_OBJS = $(GENERATOR_SRCS:.c=.o)
+PROGRESS_OBJS = $(PROGRESS_SRCS:.c=.o)
+PATTERN_OBJS = $(PATTERN_SRCS:.c=.o)
+VALIDATOR_OBJS = $(VALIDATOR_SRCS:.c=.o)
+AUTOPILOT_OBJS = $(AUTOPILOT_SRCS:.c=.o)
+DAEMON_OBJS = $(DAEMON_SRCS:.c=.o)
+
+# All object files
+ALL_OBJS = $(DB_OBJS) $(LOGGER_OBJS) $(CONFIG_OBJS) $(GENERATOR_OBJS) \
+           $(PROGRESS_OBJS) $(PATTERN_OBJS) $(VALIDATOR_OBJS) $(AUTOPILOT_OBJS)
+
+# Targets
+all: callgen callgen-daemon install-scripts
+
+callgen: $(CLI_OBJS) $(ALL_OBJS)
+	$(CC) $^ -o $@ $(LDFLAGS)
+	@echo "✓ Enhanced call generator CLI built"
+
+callgen-daemon: $(DAEMON_OBJS) $(ALL_OBJS)
+	$(CC) $^ -o $@ $(LDFLAGS)
+	@echo "✓ Enhanced call generator daemon built"
+
+%.o: %.c
+	$(CC) $(CFLAGS) -c $< -o $@
+
+install-scripts:
+	@mkdir -p /usr/local/freeswitch/scripts/lua
+	@cp scripts/lua/*.lua /usr/local/freeswitch/scripts/lua/ 2>/dev/null || true
+	@chmod +x scripts/*.sh 2>/dev/null || true
+	@echo "✓ Scripts installed"
+
+install: all
+	@echo "Installing Enhanced FreeSWITCH Call Generator..."
+	@mkdir -p /etc/callgen
+	@mkdir -p /var/log/callgen
+	@mkdir -p $(PROJECT_ROOT)/bin
+	@cp callgen $(PROJECT_ROOT)/bin/
+	@cp callgen-daemon $(PROJECT_ROOT)/bin/
+	@ln -sf $(PROJECT_ROOT)/bin/callgen /usr/local/bin/callgen 2>/dev/null || true
+	@echo "✓ Installation complete"
+
+clean:
+	rm -f src/*/*.o src/*/*/*.o callgen callgen-daemon
+	@echo "✓ Cleaned"
+
+.PHONY: all clean install install-scripts
+EOF
+
+echo "✓ Makefile updated"
+
+# Now compile
+echo ""
+echo "Compiling FreeSWITCH Call Generator..."
+echo "======================================="
+
+cd "${PROJECT_ROOT}"
+
+# Clean first
+make clean
+
+# Compile
+if make; then
+    echo ""
+    echo "✅ Compilation successful!"
+    echo ""
+    echo "Next steps:"
+    echo "1. Run 'sudo make install' to install the binaries"
+    echo "2. Configure your database connection in /etc/callgen/config.ini"
+    echo "3. Run 'callgen status' to check the system"
+else
+    echo ""
+    echo "❌ Compilation failed. Please check the errors above."
+    exit 1
+fi

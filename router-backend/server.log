@@ -1,0 +1,18 @@
+Creating database at: /opt/router-backend/router.db
+Users table created
+Created password hash for admin123
+Admin user created with ID: 1
+Verified admin user exists: admin
+Password hash length: 60
+Backend server running on port 5000
+Database initialization complete
+Login attempt for: admin with password length: 8
+Found user: admin with hash length: 60
+Comparing password...
+Password comparison result: true
+Login successful, token generated
+Login attempt for: admin with password length: 8
+Found user: admin with hash length: 60
+Comparing password...
+Password comparison result: true
+Login successful, token generated
